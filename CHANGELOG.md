@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Reading Stats: moving to the Books Finished page no longer looks frozen while the list loads from the SD card. A "Loading" popup shows until the page appears.
+
 ## [v1.0.1] - 2026-11-23
 
 ### Added
