@@ -68,6 +68,7 @@ class CrossPointWebServerActivity final : public Activity {
 
   void onNetworkModeSelected(NetworkMode mode);
   void onWifiSelectionComplete(bool connected);
+  void showModeSelection();
   void startAccessPoint();
   void startWebServer();
   void stopWebServer();

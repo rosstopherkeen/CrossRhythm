@@ -11,9 +11,11 @@
 // src/activities/reader/FinishedBooksIndex.{h,cpp}.
 //
 // Sidecar index of finished books for the Books Finished screen, persisted to
-// /.crosspoint/finished_books.bin. The binary layout is XPoint's v3 format
-// (magic "CPFB", u8 version, u8 count, u16 reserved, then per entry: u64 key,
-// u32 seconds, start date, finish date, u16-prefixed title and author).
+// /.crosspoint/finished_books.bin. XPoint's v1-v3 files (at most 32 books,
+// titles cut at 160 bytes, authors at 120) are read; CrossRhythm writes v4
+// (magic "CPFB", u8 version, 3 reserved bytes, u32 count, then per entry: u64
+// key, u32 seconds, start date, finish date, u16-prefixed title and author),
+// with no limit on the number of books or on title/author length.
 //
 // CrossInk difference: the u64 key is FNV-1a over the book's cache directory
 // (e.g. /.crosspoint/epub_<hash>) rather than the book path. Every source
@@ -30,8 +32,6 @@ struct FinishedBookEntry {
 
 class FinishedBooksIndex {
  public:
-  static constexpr size_t MAX_ENTRIES = 32;
-
   static uint64_t keyForCachePath(const std::string& cachePath);
 
   // Loads the index (falling back to .bak). When no index exists yet, when

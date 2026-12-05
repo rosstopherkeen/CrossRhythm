@@ -362,17 +362,47 @@ TEST_F(RhythmTest, RecordRoundTripUpdateAndRemove) {
   EXPECT_TRUE(FinishedBooksIndex::load().empty());
 }
 
-TEST_F(RhythmTest, CapsAtMaxEntriesKeepingNewest) {
-  for (int i = 0; i < 40; ++i) {
-    const ReadingStatsDate finish{2025, static_cast<uint8_t>(1 + i % 12), static_cast<uint8_t>(1 + i / 12)};
+TEST_F(RhythmTest, KeepsEveryFinishedBookNewestFirst) {
+  for (int i = 0; i < 300; ++i) {
+    const ReadingStatsDate finish{static_cast<uint16_t>(2020 + i / 60), static_cast<uint8_t>(1 + i % 12),
+                                  static_cast<uint8_t>(1 + (i / 12) % 5)};
     ASSERT_TRUE(FinishedBooksIndex::record("/.crosspoint/epub_" + std::to_string(i), "Book " + std::to_string(i), "A",
-                                           completedStats(60, {2025, 1, 1}, finish)));
+                                           completedStats(60, {2020, 1, 1}, finish)));
   }
+  FinishedBooksIndex::resetForTest();  // new boot: read back from the file
   const auto books = FinishedBooksIndex::load();
-  EXPECT_EQ(books.size(), FinishedBooksIndex::MAX_ENTRIES);
+  EXPECT_EQ(books.size(), 300u);
   for (size_t i = 1; i < books.size(); ++i) {
     EXPECT_GE(compareReadingStatsDate(books[i - 1].finishedDate, books[i].finishedDate), 0);
   }
+}
+
+TEST_F(RhythmTest, KeepsFullTitleAndAuthor) {
+  const std::string title(700, 't');
+  const std::string author(400, 'a');
+  ASSERT_TRUE(FinishedBooksIndex::record("/.crosspoint/epub_long", title, author,
+                                         completedStats(60, {2026, 1, 1}, {2026, 2, 1})));
+  FinishedBooksIndex::resetForTest();
+  const auto books = FinishedBooksIndex::load();
+  ASSERT_EQ(books.size(), 1u);
+  EXPECT_EQ(books[0].title, title);
+  EXPECT_EQ(books[0].author, author);
+}
+
+// Files from before v4 hold titles cut at 160 bytes; the cache scan restores
+// the full title and author from the book's metadata.
+TEST_F(RhythmTest, ScanRestoresTitlesCutByOldFiles) {
+  const std::string cache = "/.crosspoint/epub_cut";
+  ASSERT_TRUE(FinishedBooksIndex::record(cache, "Cut", "Au", completedStats(60, {2026, 1, 1}, {2026, 2, 1})));
+  FinishedBooksIndex::resetForTest();
+  FinishedBookEntry full = entry(cache, "Cut title restored in full", {2026, 2, 1});
+  full.totalReadingSeconds = 60;
+  full.author = "Author restored";
+  FinishedBooksIndex::setScanResultForTest({full});
+  const auto books = FinishedBooksIndex::load(1, /*syncWithBookStats=*/true);
+  ASSERT_EQ(books.size(), 1u);
+  EXPECT_EQ(books[0].title, "Cut title restored in full");
+  EXPECT_EQ(books[0].author, "Author restored");
 }
 
 TEST_F(RhythmTest, RescanMergesMissingBooksWithoutDuplicates) {
@@ -458,13 +488,27 @@ TEST_F(RhythmTest, ReadsXPointV3IndexBytes) {
   EXPECT_EQ(books[0].totalReadingSeconds, 3600u);
   EXPECT_EQ(compareReadingStatsDate(books[0].finishedDate, {2026, 10, 2}), 0);
 
-  // Our writer produces the same bytes for the same entry.
+  // The next write upgrades the file to v4 with the same entry.
   FinishedBooksIndex::resetForTest();
-  Storage.reset();
-  FinishedBookEntry same = books[0];
-  FinishedBooksIndex::setScanResultForTest({same});
-  FinishedBooksIndex::load();
-  EXPECT_EQ(Storage.bytes(INDEX_PATH), b);
+  ASSERT_TRUE(FinishedBooksIndex::record("/.crosspoint/epub_new", "New", "Y",
+                                         completedStats(60, {2026, 1, 1}, {2026, 11, 1})));
+  const auto written = Storage.bytes(INDEX_PATH);
+  ASSERT_GE(written.size(), 12u);
+  EXPECT_EQ(written[4], 4);  // version
+  EXPECT_EQ(written[8], 2);  // u32 count, little-endian
+  FinishedBooksIndex::resetForTest();
+  const auto upgraded = FinishedBooksIndex::load();
+  ASSERT_EQ(upgraded.size(), 2u);
+  EXPECT_EQ(upgraded[1].pathKey, key);
+  EXPECT_EQ(upgraded[1].title, "Hi");
+  EXPECT_EQ(upgraded[1].author, "X");
+}
+
+TEST_F(RhythmTest, RejectsV4CountLargerThanFile) {
+  std::vector<uint8_t> b = {'C', 'P', 'F', 'B', 4, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0x7F};
+  Storage.put(INDEX_PATH, b);
+  FinishedBooksIndex::setScanResultForTest({});
+  EXPECT_TRUE(FinishedBooksIndex::load().empty());
 }
 
 TEST_F(RhythmTest, IndexBackupRecoveryAndForwardGuard) {
