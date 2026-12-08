@@ -7,6 +7,7 @@
 ### Changed
 
 - Books Finished now keeps every finished book instead of only the latest 32, with full titles and authors (they were cut at 160 and 120 bytes). Titles already cut are restored from the book's details the next time Books Finished opens, as long as the book's cache is still on the card. The list looks and works as before.
+- The late-night reader type is now called Nocturne Reader instead of Twilight Reader, on the Dashboard and Garden home and in what Sync to Website sends as `readerLabel`. `readerType` is still `night`, so sites that use it need no change.
 
 ## [v1.0.1] - 2026-11-23
 

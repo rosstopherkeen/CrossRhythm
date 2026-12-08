@@ -43,7 +43,7 @@ struct ReaderStats {
   bool present = false;
   int streakDays = -1;            // current reading streak, or -1 when unknown (no clock date)
   const char* readerType = "";    // "morning", "afternoon", "evening", "night" or "new"
-  std::string readerLabel;        // the device's wording, e.g. "Twilight Reader"
+  std::string readerLabel;        // the device's wording, e.g. "Nocturne Reader"
 };
 
 // Receives the message in pieces. Returns false to stop writing.

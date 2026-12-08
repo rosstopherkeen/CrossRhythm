@@ -107,13 +107,13 @@ TEST(WebsiteSyncMessage, ReaderStats) {
   stats.present = true;
   stats.streakDays = 63;
   stats.readerType = "night";
-  stats.readerLabel = "Twilight Reader";
+  stats.readerLabel = "Nocturne Reader";
   std::string json = build({}, {}, {}, nullptr, stats);
   JsonDocument doc;
   ASSERT_FALSE(deserializeJson(doc, json));
   EXPECT_EQ(doc["stats"]["streakDays"].as<int>(), 63);
   EXPECT_STREQ(doc["stats"]["readerType"], "night");
-  EXPECT_STREQ(doc["stats"]["readerLabel"], "Twilight Reader");
+  EXPECT_STREQ(doc["stats"]["readerLabel"], "Nocturne Reader");
 
   // No clock date: the streak is unknown and left out; a zero streak is still sent.
   stats.streakDays = -1;

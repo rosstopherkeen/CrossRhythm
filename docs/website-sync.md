@@ -88,7 +88,7 @@ User-Agent: CrossRhythm/<version> (<board>)
   "stats": {
     "streakDays": 63,
     "readerType": "night",
-    "readerLabel": "Twilight Reader"
+    "readerLabel": "Nocturne Reader"
   }
 }
 ```
@@ -104,7 +104,7 @@ User-Agent: CrossRhythm/<version> (<board>)
   there is none). `readerType` is the time of day with the most reading:
   `morning`, `afternoon`, `evening`, `night`, or `new` before any reading is
   recorded. `readerLabel` is the device's name for it (Dawn Reader, Day
-  Reader, Dusk Reader, Twilight Reader, New Reader); use `readerType` if you
+  Reader, Dusk Reader, Nocturne Reader, New Reader); use `readerType` if you
   want your own wording.
 - `key` is 16 lowercase hex digits.
 - Dates are local calendar dates (`YYYY-MM-DD`) with no time or timezone.
