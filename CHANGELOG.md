@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+### Added
+
+- Sync to Website (File Transfer > Sync to Website): sends every book you have finished, the book you are reading now with its progress, and your current reading streak and reader type, to websites you choose. It works with any site: the device posts one documented JSON message (see [Website Sync](docs/website-sync.md)) to each site's URL with its token, and the site can ask for covers, which are then uploaded one by one. Set sites up in Settings > System > Website Sync or on the web portal's Settings page, as many as you like, each with switches for sending author, start date, reading time and covers. Uses https:// with certificate checks; plain http:// only for home network addresses. Joins Wi-Fi like Join Network and turns it off when you leave. Example receivers (Cloudflare Worker, Netlify Function, GitHub Action, and a test receiver for your computer) are in the docs. Hidden when reading stats are off.
+
+### Changed
+
+- Books Finished now keeps every finished book instead of only the latest 32, with full titles and authors (they were cut at 160 and 120 bytes). Titles already cut are restored from the book's details the next time Books Finished opens, as long as the book's cache is still on the card. The list looks and works as before.
+- The late-night reader type is now called Nocturne Reader instead of Twilight Reader, on the Dashboard and Garden home and in what Sync to Website sends as `readerLabel`. `readerType` is still `night`, so sites that use it need no change.
+
+### Fixed
+
+- Reading Stats: moving to the Books Finished page no longer looks frozen while the list loads from the SD card. A "Loading" popup shows until the page appears.
+
 ## [v1.0.1] - 2026-11-23
 
 ### Added

@@ -31,6 +31,7 @@
 #include "KeyboardLayoutsActivity.h"
 #include "MappedInputManager.h"
 #include "OpdsServerListActivity.h"
+#include "WebsiteSyncListActivity.h"
 #include "QuickActions.h"
 #include "QuickActionsActivity.h"
 #include "SdCardFontSystem.h"
@@ -1155,6 +1156,9 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       case SettingAction::OPDSBrowser:
         startActivityForResult(std::make_unique<OpdsServerListActivity>(renderer, mappedInput), resultHandler);
+        break;
+      case SettingAction::WebsiteSync:
+        startActivityForResult(std::make_unique<WebsiteSyncListActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::Network:
         startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput, false),

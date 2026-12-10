@@ -20,7 +20,9 @@ constexpr char EPUB_CACHE_PREFIX[] = "epub_";
 constexpr char STATS_FILE_NAME[] = "/stats_v5.bin";
 constexpr char BOOK_BIN_NAME[] = "/book.bin";
 constexpr uint32_t BOOK_CACHE_MAGIC = 0x425843FF;  // Mirrors BookMetadataCache.cpp
-constexpr uint32_t MAX_METADATA_STRING = 512;
+// Guards against a damaged book.bin asking for a huge allocation (std::string
+// aborts on allocation failure). Far above any real title or author.
+constexpr uint32_t MAX_METADATA_STRING = 4096;
 
 bool hasStatsFile(const std::string& cachePath) {
   return !cachePath.empty() && Storage.exists((cachePath + STATS_FILE_NAME).c_str());

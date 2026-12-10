@@ -365,6 +365,63 @@ curl -X POST \
   http://crosspoint.local/api/opds/delete
 ```
 
+## Website Sync API
+
+Sites that **File Transfer → Sync to Website** sends finished books to. See
+[Website Sync](website-sync.md) for what the device sends.
+
+### `GET /api/website-sync`
+
+Lists saved sites. Tokens are never returned, only whether one is set.
+
+```bash
+curl http://crosspoint.local/api/website-sync
+```
+
+Response:
+
+```json
+[
+  {
+    "index": 0,
+    "name": "My site",
+    "url": "https://example.com/api/books",
+    "hasToken": true,
+    "enabled": true,
+    "sendAuthor": true,
+    "sendStartDate": true,
+    "sendReadingTime": true,
+    "sendCovers": true
+  }
+]
+```
+
+### `POST /api/website-sync`
+
+Adds or updates a site. Include `index` to update an existing entry. If `token`
+is omitted during an update, the stored token is kept. Missing switches default
+to `true`. The URL must use `https://`, or `http://` with a home network
+address (10.x, 172.16-31.x, 192.168.x or a `.local` name); anything else is
+rejected with `400`.
+
+```bash
+curl -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"name":"My site","url":"https://example.com/api/books","token":"<token>"}' \
+  http://crosspoint.local/api/website-sync
+```
+
+### `POST /api/website-sync/delete`
+
+Deletes a site by index.
+
+```bash
+curl -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"index":0}' \
+  http://crosspoint.local/api/website-sync/delete
+```
+
 ## Wi-Fi Credential API
 
 ### `GET /api/wifi`

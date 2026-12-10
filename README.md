@@ -118,7 +118,7 @@ Set **Settings › Display › UI Theme** to **Garden**. It is the Dashboard hom
 
 - **The plant** roots at the foot of the cover and climbs behind a perforated asanoha (hemp leaf) screen, filling the whole column at 100% and flowering and fruiting near the end. Each book grows its own way, and the same book always grows the same way. Your progress sits at the top of the column.
 - **The stats table** under the title shows Started and Est. Finish Date (Finished Date once you finish) on the left, pages per minute and daily average in the middle, and Reading Time and Time Left on the right.
-- **The footer** shows your reading streak as a big number and your reader type with its icon. The reader type is the time of day you read most: **Dawn**, **Day**, **Dusk** or **Twilight Reader**. The Dashboard theme gets the same footer.
+- **The footer** shows your reading streak as a big number and your reader type with its icon. The reader type is the time of day you read most: **Dawn**, **Day**, **Dusk** or **Nocturne Reader**. The Dashboard theme gets the same footer.
 - **Night Mode** draws the plant and the icon in white on black.
 
 **Garden sleep screen**: set **Settings › Display › Sleep Screen** to **Garden** to show the same screen while the device sleeps, with your latest book's cover, the plant grown to your progress, the title and chapter, the stats table and the footer. It is white on black, or black on white with the inverted cover filter.

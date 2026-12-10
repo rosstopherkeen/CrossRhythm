@@ -1,7 +1,9 @@
 // Ported from XPoint (https://github.com/Belphemur/XPoint, MIT):
-// src/activities/reader/FinishedBooksIndex.cpp. File format, entry limits and
-// sort order are unchanged; keys are cache paths and writes go through the
-// shared StatsSidecarFile writer (byte-verified temp file, .bak rotation).
+// src/activities/reader/FinishedBooksIndex.cpp. Sort order is unchanged; keys
+// are cache paths and writes go through the shared StatsSidecarFile writer
+// (byte-verified temp file, .bak rotation). XPoint's v1-v3 files are still
+// read, but CrossRhythm writes v4, which has no limit on the number of books
+// or on title/author length.
 #include "FinishedBooksIndex.h"
 
 #include <HalStorage.h>
@@ -21,15 +23,23 @@ namespace {
 constexpr char LOG_TAG[] = "FBIDX";
 constexpr char INDEX_PATH[] = "/.crosspoint/finished_books.bin";
 constexpr char INDEX_BACKUP_PATH[] = "/.crosspoint/finished_books.bin.bak";
-constexpr uint8_t INDEX_VERSION = 3;
+constexpr uint8_t INDEX_VERSION = 4;
+constexpr uint8_t AUTHOR_INDEX_VERSION = 3;
 constexpr uint8_t START_DATE_INDEX_VERSION = 2;
 constexpr uint8_t LEGACY_INDEX_VERSION = 1;
-constexpr uint16_t MAX_TITLE_BYTES = 160;
-constexpr uint16_t MAX_AUTHOR_BYTES = 120;
+// Limits of the XPoint v1-v3 files, used only to validate those files.
+constexpr uint8_t LEGACY_MAX_ENTRIES = 32;
+constexpr uint16_t LEGACY_MAX_TITLE_BYTES = 160;
+constexpr uint16_t LEGACY_MAX_AUTHOR_BYTES = 120;
+// v4 strings carry a u16 length, so this is the format's own ceiling.
+constexpr uint16_t MAX_STRING_BYTES = UINT16_MAX;
 constexpr uint8_t MAGIC[] = {'C', 'P', 'F', 'B'};
-constexpr size_t HEADER_SIZE = sizeof(MAGIC) + 1 + 1 + 2;
-constexpr size_t MAX_ENTRY_SIZE = 8 + 4 + 4 + 4 + 2 + MAX_TITLE_BYTES + 2 + MAX_AUTHOR_BYTES;
-constexpr size_t MAX_FILE_SIZE = HEADER_SIZE + FinishedBooksIndex::MAX_ENTRIES * MAX_ENTRY_SIZE;
+// v1-v3: magic, u8 version, u8 count, u16 reserved.
+constexpr size_t LEGACY_HEADER_SIZE = sizeof(MAGIC) + 1 + 1 + 2;
+// v4: magic, u8 version, 3 reserved bytes, u32 count.
+constexpr size_t HEADER_SIZE = sizeof(MAGIC) + 1 + 3 + 4;
+// Smallest possible entry (v1: key, seconds, finish date, empty title).
+constexpr size_t MIN_ENTRY_SIZE = 8 + 4 + 4 + 2;
 
 // Latched when a file written by a newer format is seen: writes are refused
 // so entries this build cannot decode are never clobbered.
@@ -119,23 +129,35 @@ LoadResult decode(const uint8_t* data, const size_t size, std::vector<FinishedBo
   Cursor in{data, size};
   uint8_t magic[sizeof(MAGIC)];
   uint8_t version = 0;
-  uint8_t count = 0;
-  uint16_t reserved = 0;
-  if (!in.bytes(magic, sizeof(magic)) || memcmp(magic, MAGIC, sizeof(MAGIC)) != 0 || !in.u8(version) || !in.u8(count) ||
-      !in.u16(reserved)) {
+  if (!in.bytes(magic, sizeof(magic)) || memcmp(magic, MAGIC, sizeof(MAGIC)) != 0 || !in.u8(version)) {
     return LoadResult::Invalid;
   }
   if (version > INDEX_VERSION) return LoadResult::NewerFormat;
-  if (version < LEGACY_INDEX_VERSION || count > FinishedBooksIndex::MAX_ENTRIES) return LoadResult::Invalid;
+  if (version < LEGACY_INDEX_VERSION) return LoadResult::Invalid;
+
+  uint32_t count = 0;
+  if (version >= INDEX_VERSION) {
+    uint8_t reserved[3];
+    if (!in.bytes(reserved, sizeof(reserved)) || !in.u32(count)) return LoadResult::Invalid;
+  } else {
+    uint8_t legacyCount = 0;
+    uint16_t reserved = 0;
+    if (!in.u8(legacyCount) || !in.u16(reserved) || legacyCount > LEGACY_MAX_ENTRIES) return LoadResult::Invalid;
+    count = legacyCount;
+  }
+  // Reject counts the file cannot hold before reserving memory for them.
+  if (count > (size - in.pos) / MIN_ENTRY_SIZE) return LoadResult::Invalid;
+  const uint16_t maxTitle = version >= INDEX_VERSION ? MAX_STRING_BYTES : LEGACY_MAX_TITLE_BYTES;
+  const uint16_t maxAuthor = version >= INDEX_VERSION ? MAX_STRING_BYTES : LEGACY_MAX_AUTHOR_BYTES;
 
   std::vector<FinishedBookEntry> decoded;
   decoded.reserve(count);
-  for (uint8_t i = 0; i < count; ++i) {
+  for (uint32_t i = 0; i < count; ++i) {
     FinishedBookEntry entry;
     bool ok = in.u64(entry.pathKey) && in.u32(entry.totalReadingSeconds);
     if (ok && version >= START_DATE_INDEX_VERSION) ok = in.date(entry.startDate);
-    ok = ok && in.date(entry.finishedDate) && in.str(entry.title, MAX_TITLE_BYTES);
-    if (ok && version >= INDEX_VERSION) ok = in.str(entry.author, MAX_AUTHOR_BYTES);
+    ok = ok && in.date(entry.finishedDate) && in.str(entry.title, maxTitle);
+    if (ok && version >= AUTHOR_INDEX_VERSION) ok = in.str(entry.author, maxAuthor);
     if (!ok) return LoadResult::Invalid;
     if (!entry.title.empty()) decoded.push_back(std::move(entry));
   }
@@ -149,17 +171,13 @@ LoadResult loadPath(const char* path, std::vector<FinishedBookEntry>* entries) {
   HalFile file;
   if (!Storage.openFileForRead(LOG_TAG, path, file)) return LoadResult::Invalid;
   const size_t size = file.fileSize();
-  if (size < HEADER_SIZE || size > MAX_FILE_SIZE) {
-    // A longer file may still be a newer format; check its header for the guard.
-    uint8_t header[HEADER_SIZE];
-    const bool headerRead = size >= HEADER_SIZE && file.read(header, sizeof(header)) == static_cast<int>(HEADER_SIZE);
+  if (size < LEGACY_HEADER_SIZE) {
     file.close();
-    if (headerRead && memcmp(header, MAGIC, sizeof(MAGIC)) == 0 && header[4] > INDEX_VERSION) {
-      return LoadResult::NewerFormat;
-    }
     return LoadResult::Invalid;
   }
-  // At most ~9.7 KB, read once per screen open or finish event.
+  // The whole index is read once per screen open or finish event. It grows
+  // with every finished book (roughly 100 bytes each); S3 builds place
+  // buffers this size in PSRAM.
   auto buffer = makeUniqueNoThrow<uint8_t[]>(size);
   if (!buffer) {
     file.close();
@@ -179,11 +197,11 @@ bool writeIndex(const std::vector<FinishedBookEntry>& entries) {
     LOG_ERR(LOG_TAG, "Refusing to overwrite finished-books index from a newer firmware");
     return false;
   }
-  const size_t count = std::min(entries.size(), FinishedBooksIndex::MAX_ENTRIES);
+  const size_t count = entries.size();
   size_t size = HEADER_SIZE;
   for (size_t i = 0; i < count; ++i) {
-    size += 8 + 4 + 4 + 4 + 2 + std::min<size_t>(entries[i].title.size(), MAX_TITLE_BYTES) + 2 +
-            std::min<size_t>(entries[i].author.size(), MAX_AUTHOR_BYTES);
+    size += 8 + 4 + 4 + 4 + 2 + std::min<size_t>(entries[i].title.size(), MAX_STRING_BYTES) + 2 +
+            std::min<size_t>(entries[i].author.size(), MAX_STRING_BYTES);
   }
   auto buffer = makeUniqueNoThrow<uint8_t[]>(size);
   if (!buffer) {
@@ -194,16 +212,17 @@ bool writeIndex(const std::vector<FinishedBookEntry>& entries) {
   Writer out{buffer.get()};
   out.bytes(MAGIC, sizeof(MAGIC));
   out.u8(INDEX_VERSION);
-  out.u8(static_cast<uint8_t>(count));
+  out.u8(0);
   out.u16(0);
+  out.u32(static_cast<uint32_t>(count));
   for (size_t i = 0; i < count; ++i) {
     const auto& entry = entries[i];
     out.u64(entry.pathKey);
     out.u32(entry.totalReadingSeconds);
     out.date(entry.startDate);
     out.date(entry.finishedDate);
-    out.str(entry.title, MAX_TITLE_BYTES);
-    out.str(entry.author, MAX_AUTHOR_BYTES);
+    out.str(entry.title, MAX_STRING_BYTES);
+    out.str(entry.author, MAX_STRING_BYTES);
   }
   return StatsSidecarFile::writeAtomically(LOG_TAG, INDEX_PATH, buffer.get(), out.pos, decodesAt);
 }
@@ -226,7 +245,7 @@ void collectFinished(const BookStatsScan::Book& book, void* ctx) {
 
 std::vector<FinishedBookEntry> scanFinishedBooks() {
   std::vector<FinishedBookEntry> found;
-  found.reserve(FinishedBooksIndex::MAX_ENTRIES);
+  found.reserve(32);  // initial capacity only; the scan adds every finished book it finds
   BookStatsScan::forEach(collectFinished, &found);
   return found;
 }
@@ -272,6 +291,16 @@ bool FinishedBooksIndex::mergeCandidates(std::vector<FinishedBookEntry>& entries
         sameKey->finishedDate = candidate.finishedDate;
         changed = true;
       }
+      // Files from before v4 cut titles at 160 bytes and authors at 120; the
+      // book's metadata has the full text.
+      if (sameKey->title != candidate.title) {
+        sameKey->title = candidate.title;
+        changed = true;
+      }
+      if (!candidate.author.empty() && sameKey->author != candidate.author) {
+        sameKey->author = candidate.author;
+        changed = true;
+      }
       continue;
     }
     const bool present = std::any_of(entries.begin(), entries.end(),
@@ -280,10 +309,7 @@ bool FinishedBooksIndex::mergeCandidates(std::vector<FinishedBookEntry>& entries
     entries.push_back(candidate);
     changed = true;
   }
-  if (changed) {
-    sortEntries(entries);
-    if (entries.size() > MAX_ENTRIES) entries.resize(MAX_ENTRIES);
-  }
+  if (changed) sortEntries(entries);
   return changed;
 }
 
@@ -307,7 +333,7 @@ std::vector<FinishedBookEntry> FinishedBooksIndex::load(const uint32_t completed
   }
 
   const bool noIndexYet = primary == LoadResult::Missing && result == LoadResult::Missing;
-  const bool looksIncomplete = completedBooksHint > entries.size() && entries.size() < MAX_ENTRIES;
+  const bool looksIncomplete = completedBooksHint > entries.size();
   if (!s_scannedThisBoot && (noIndexYet || looksIncomplete || syncWithBookStats)) {
     s_scannedThisBoot = true;
     const bool changed = mergeCandidates(entries, scanFinishedBooks());
@@ -358,7 +384,6 @@ bool FinishedBooksIndex::record(const std::string& cachePath, const std::string&
     entries.push_back(updated);
   }
   sortEntries(entries);
-  if (entries.size() > MAX_ENTRIES) entries.resize(MAX_ENTRIES);
   return writeIndex(entries);
 }
 

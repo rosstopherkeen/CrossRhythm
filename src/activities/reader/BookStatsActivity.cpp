@@ -321,6 +321,10 @@ void BookStatsActivity::showPage(const Page newPage) {
   }
   if (newPage == Page::FinishedBooks) {
     // Reloaded on every visit so completion edits made on this screen show up.
+    // The load reads the SD card (and scans book caches once per boot), so
+    // show a popup over the previous page instead of a frozen screen.
+    RenderLock lock;
+    GUI.drawPopup(renderer, tr(STR_LOADING_POPUP), true);
     reloadFinishedBooks();
     finishedTop = 0;
     finishedSelected = mappedInput.hasTouchHardware() || finishedBooks.empty() ? -1 : 0;

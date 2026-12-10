@@ -438,7 +438,7 @@ const HomeFooterIcon& readerTypeIcon(const GlobalReadingStats* globalStats) {
       return HomeFooterDuskLitIcon;
     case ReadingTimeBucket::Night:
     default:
-      return HomeFooterTwilightLitIcon;
+      return HomeFooterNocturneLitIcon;
   }
 }
 

@@ -28,6 +28,8 @@
 #include "SdCardFontSystem.h"
 #include "SettingsList.h"
 #include "WebDAVHandler.h"
+#include "WebsiteSyncStore.h"
+#include "WebsiteSyncUrl.h"
 #include "WifiCredentialStore.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "components/HeaderDate.h"
@@ -412,6 +414,9 @@ void CrossPointWebServer::begin() {
   server->on("/api/opds", HTTP_GET, [this] { handleGetOpdsServers(); });
   server->on("/api/opds", HTTP_POST, [this] { handlePostOpdsServer(); });
   server->on("/api/opds/delete", HTTP_POST, [this] { handleDeleteOpdsServer(); });
+  server->on("/api/website-sync", HTTP_GET, [this] { handleGetWebsiteSyncSites(); });
+  server->on("/api/website-sync", HTTP_POST, [this] { handlePostWebsiteSyncSite(); });
+  server->on("/api/website-sync/delete", HTTP_POST, [this] { handleDeleteWebsiteSyncSite(); });
 
   // Wi-Fi credential endpoints
   server->on("/api/wifi", HTTP_GET, [this] { handleGetWifiNetworks(); });
@@ -1922,6 +1927,132 @@ void CrossPointWebServer::handleDeleteOpdsServer() {
 
   OPDS_STORE.removeServer(static_cast<size_t>(idx));
   LOG_DBG("WEB", "Deleted OPDS server at index %d", idx);
+  server->send(200, "text/plain", "OK");
+}
+
+// ---- Website Sync API ----
+
+void CrossPointWebServer::handleGetWebsiteSyncSites() const {
+  const auto& sites = WEBSITE_SYNC_STORE.getSites();
+
+  // Stream one site at a time; URLs have no length limit, so each object is
+  // serialized into a String sized to fit rather than a fixed buffer.
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "application/json", "");
+  server->sendContent("[");
+
+  JsonDocument doc;
+  String output;
+  for (size_t i = 0; i < sites.size(); i++) {
+    doc.clear();
+    doc["index"] = i;
+    doc["name"] = sites[i].name;
+    doc["url"] = sites[i].url;
+    // Never expose tokens over the API, only whether one is set.
+    doc["hasToken"] = !sites[i].token.empty();
+    doc["enabled"] = sites[i].enabled;
+    doc["sendAuthor"] = sites[i].sendAuthor;
+    doc["sendStartDate"] = sites[i].sendStartDate;
+    doc["sendReadingTime"] = sites[i].sendReadingTime;
+    doc["sendCovers"] = sites[i].sendCovers;
+
+    output = "";
+    serializeJson(doc, output);
+    if (i > 0) server->sendContent(",");
+    server->sendContent(output);
+    yield();  // Allow WiFi and other tasks to run during a slow send.
+  }
+
+  server->sendContent("]");
+  server->sendContent("");
+}
+
+void CrossPointWebServer::handlePostWebsiteSyncSite() {
+  if (!server->hasArg("plain")) {
+    server->send(400, "text/plain", "Missing JSON body");
+    return;
+  }
+
+  JsonDocument doc;
+  const DeserializationError err = deserializeJson(doc, server->arg("plain"));
+  if (err) {
+    server->send(400, "text/plain", String("Invalid JSON: ") + err.c_str());
+    return;
+  }
+
+  WebsiteSyncSite site;
+  site.name = doc["name"] | "";
+  site.url = doc["url"] | "";
+  site.enabled = doc["enabled"] | true;
+  site.sendAuthor = doc["sendAuthor"] | true;
+  site.sendStartDate = doc["sendStartDate"] | true;
+  site.sendReadingTime = doc["sendReadingTime"] | true;
+  site.sendCovers = doc["sendCovers"] | true;
+  if (!site.url.empty() && WebsiteSyncUrl::classify(site.url) == WebsiteSyncUrl::Kind::Invalid) {
+    server->send(400, "text/plain", "URL must start with https:// (or http:// for a home network address)");
+    return;
+  }
+  if (WebsiteSyncUrl::classify(site.url) == WebsiteSyncUrl::Kind::HttpPublic) {
+    server->send(400, "text/plain", "http:// only works for home network addresses; use https://");
+    return;
+  }
+
+  // The token is optional in the payload: absent means keep the stored one.
+  const bool hasTokenField = doc["token"].is<const char*>();
+  site.token = doc["token"] | "";
+
+  if (doc["index"].is<int>()) {
+    const int idx = doc["index"].as<int>();
+    const auto* existing = idx >= 0 ? WEBSITE_SYNC_STORE.getSite(static_cast<size_t>(idx)) : nullptr;
+    if (!existing) {
+      server->send(400, "text/plain", "Invalid site index");
+      return;
+    }
+    if (!hasTokenField) site.token = existing->token;
+    if (!WEBSITE_SYNC_STORE.updateSite(static_cast<size_t>(idx), site)) {
+      server->send(500, "text/plain", "Could not save site");
+      return;
+    }
+    LOG_DBG("WEB", "Updated website sync site at index %d", idx);
+  } else {
+    if (!WEBSITE_SYNC_STORE.addSite(site)) {
+      server->send(500, "text/plain", "Could not save site");
+      return;
+    }
+    LOG_DBG("WEB", "Added website sync site: %s", site.name.c_str());
+  }
+
+  server->send(200, "text/plain", "OK");
+}
+
+// Uses POST (not HTTP DELETE) because ESP32 WebServer doesn't support DELETE with body.
+void CrossPointWebServer::handleDeleteWebsiteSyncSite() {
+  if (!server->hasArg("plain")) {
+    server->send(400, "text/plain", "Missing JSON body");
+    return;
+  }
+
+  JsonDocument doc;
+  const DeserializationError err = deserializeJson(doc, server->arg("plain"));
+  if (err) {
+    server->send(400, "text/plain", String("Invalid JSON: ") + err.c_str());
+    return;
+  }
+  if (!doc["index"].is<int>()) {
+    server->send(400, "text/plain", "Missing index");
+    return;
+  }
+
+  const int idx = doc["index"].as<int>();
+  if (idx < 0 || idx >= static_cast<int>(WEBSITE_SYNC_STORE.getCount())) {
+    server->send(400, "text/plain", "Invalid site index");
+    return;
+  }
+  if (!WEBSITE_SYNC_STORE.removeSite(static_cast<size_t>(idx))) {
+    server->send(500, "text/plain", "Could not delete site");
+    return;
+  }
+  LOG_DBG("WEB", "Deleted website sync site at index %d", idx);
   server->send(200, "text/plain", "OK");
 }
 

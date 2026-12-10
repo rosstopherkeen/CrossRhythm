@@ -45,7 +45,7 @@ void expectTightAndPadded(const uint8_t* bits, int w, int h, const char* what) {
 }
 
 const HomeFooterIcon* const kIcons[] = {&HomeFooterDawnIcon, &HomeFooterDayIcon, &HomeFooterDuskIcon,
-                                        &HomeFooterTwilightIcon, &HomeFooterNewReaderIcon};
+                                        &HomeFooterNocturneIcon, &HomeFooterNewReaderIcon};
 
 struct IconPair {
   const HomeFooterIcon* plate;  // source art: black plate with the picture cut out
@@ -55,7 +55,7 @@ struct IconPair {
 const IconPair kIconPairs[] = {{&HomeFooterDawnIcon, &HomeFooterDawnLitIcon, "dawn"},
                                {&HomeFooterDayIcon, &HomeFooterDayLitIcon, "day"},
                                {&HomeFooterDuskIcon, &HomeFooterDuskLitIcon, "dusk"},
-                               {&HomeFooterTwilightIcon, &HomeFooterTwilightLitIcon, "twilight"},
+                               {&HomeFooterNocturneIcon, &HomeFooterNocturneLitIcon, "nocturne"},
                                {&HomeFooterNewReaderIcon, &HomeFooterNewReaderLitIcon, "new reader"}};
 
 // Share of the lit icon's ink that lands on the plate icon's paper (or outside it)

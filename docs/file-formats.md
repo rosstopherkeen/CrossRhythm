@@ -610,13 +610,14 @@ Values above 1440 are clamped on load.
 
 ## `/.crosspoint/finished_books.bin`
 
-### Version 3
+### Version 4
 
-Sidecar index for the Books Finished screen, using XPoint's `CPFB` v3 layout.
-At most 32 entries, sorted newest finish date first. Same atomic write and
-`.bak` fallback as `daily_minutes.bin`; a newer version is never overwritten.
+Sidecar index for the Books Finished screen and Website Sync. Every finished
+EPUB and XTC book is kept, sorted newest finish date first, with its full title
+and author. Same atomic write and `.bak` fallback as `daily_minutes.bin`; a
+newer version is never overwritten.
 
-CrossInk keys entries by FNV-1a 64-bit over the book's cache directory (for
+CrossRhythm keys entries by FNV-1a 64-bit over the book's cache directory (for
 example `/.crosspoint/epub_<hash>`) instead of the book path, so entries found
 by scanning `epub_*` caches match entries recorded from the reader. When a book
 and its cache move, the key is re-computed.
@@ -624,21 +625,35 @@ and its cache move, the key is re-computed.
 The index is seeded from Recent Books plus a scan of
 `/.crosspoint/epub_*/stats_v5.bin` (read only) the first time it is needed,
 and rescanned once per boot when `completedBooks` in `global_stats.bin` is
-larger than the number of entries.
+larger than the number of entries, or when the Books Finished screen opens.
+The scan also refreshes each entry's title and author from the book's
+metadata, which restores text cut by older files.
 
 Binary layout (little-endian):
 
 - `[0-3]` magic `CPFB`
-- `[4]` version (`3`; versions 1-2 are read)
-- `[5]` entry count (`uint8_t`, at most 32)
-- `[6-7]` reserved (`0`)
+- `[4]` version (`4`)
+- `[5-7]` reserved (`0`)
+- `[8-11]` entry count (`uint32_t`)
 - per entry:
   - `uint64_t` key
   - `uint32_t` `totalReadingSeconds`
-  - start date (`year uint16_t`, `month uint8_t`, `day uint8_t`; absent in v1)
+  - start date (`year uint16_t`, `month uint8_t`, `day uint8_t`)
   - finish date (`year uint16_t`, `month uint8_t`, `day uint8_t`)
-  - `uint16_t` title length + UTF-8 bytes (at most 160)
-  - `uint16_t` author length + UTF-8 bytes (at most 120; absent before v3)
+  - `uint16_t` title length + UTF-8 bytes
+  - `uint16_t` author length + UTF-8 bytes
+
+### Versions 1-3 (read only)
+
+XPoint's `CPFB` layout. Read on load and rewritten as v4 on the next change.
+At most 32 entries, titles cut at 160 bytes and authors at 120.
+
+- `[0-3]` magic `CPFB`
+- `[4]` version (`1`-`3`)
+- `[5]` entry count (`uint8_t`, at most 32)
+- `[6-7]` reserved (`0`)
+- per entry: as v4, except the start date is absent in v1 and the author is
+  absent before v3
 
 ## `epub_<hash>/rhythm_days.bin` (also `xtc_<hash>/`)
 

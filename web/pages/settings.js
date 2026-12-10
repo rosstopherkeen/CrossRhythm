@@ -661,6 +661,134 @@ let allSettings = [];
     }
   }
 
+  // --- Website Sync ---
+  // Sites that File Transfer > Sync to Website sends finished books to
+  // (/api/website-sync). Tokens are never sent back by the device; the
+  // "(unchanged)" placeholder means an existing token is kept on save.
+  let websiteSyncSites = [];
+
+  function websiteSyncCheckbox(id, field, label, checked) {
+    return '<div class="setting-row">' +
+        '<span class="setting-name">' + label + '</span>' +
+        '<span class="setting-control"><input type="checkbox" id="wsync-' + field + '-' + id + '"' + (checked ? ' checked' : '') + '></span>' +
+      '</div>';
+  }
+
+  function renderWebsiteSyncSite(site, idx) {
+    const isNew = idx === -1;
+    const id = isNew ? 'new' : idx;
+    return '<div class="opds-server" id="wsync-' + id + '">' +
+      '<div class="setting-row">' +
+        '<span class="setting-name">Site Name</span>' +
+        '<span class="setting-control"><input type="text" id="wsync-name-' + id + '" value="' + escapeHtml(site.name || '') + '"></span>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<span class="setting-name">URL</span>' +
+        '<span class="setting-control"><input type="text" id="wsync-url-' + id + '" placeholder="https://" value="' + escapeHtml(site.url || '') + '"></span>' +
+      '</div>' +
+      '<div class="setting-row">' +
+        '<span class="setting-name">Token</span>' +
+        '<span class="setting-control"><input type="password" id="wsync-token-' + id + '" autocomplete="off" placeholder="' + (site.hasToken ? '(unchanged)' : '') + '"></span>' +
+      '</div>' +
+      websiteSyncCheckbox(id, 'enabled', 'Enabled', site.enabled !== false) +
+      websiteSyncCheckbox(id, 'author', 'Send Author', site.sendAuthor !== false) +
+      websiteSyncCheckbox(id, 'start', 'Send Start Date', site.sendStartDate !== false) +
+      websiteSyncCheckbox(id, 'time', 'Send Reading Time', site.sendReadingTime !== false) +
+      websiteSyncCheckbox(id, 'covers', 'Send Covers', site.sendCovers !== false) +
+      '<div class="opds-actions">' +
+        '<button class="btn-small btn-save-server" onclick="saveWebsiteSyncSite(' + idx + ')">Save</button>' +
+        (isNew ? '' : '<button class="btn-small btn-delete" onclick="deleteWebsiteSyncSite(' + idx + ')">Delete</button>') +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderWebsiteSyncSection() {
+    const container = document.getElementById('website-sync-container');
+    let html = '<div class="card"><h2>Website Sync</h2>' +
+      '<p style="color:var(--label-color);">Sites that File Transfer &gt; Sync to Website sends your finished books to. ' +
+      'Use https://. Plain http:// works only for home network addresses. ' +
+      'Use a token made only for this, never a wide-scope key.</p>';
+
+    if (websiteSyncSites.length === 0) {
+      html += '<p style="color:var(--label-color);text-align:center;">No websites set up</p>';
+    } else {
+      websiteSyncSites.forEach(function(site, idx) {
+        html += renderWebsiteSyncSite(site, idx);
+      });
+    }
+
+    html += '<div style="margin-top:12px;text-align:center;">' +
+      '<button class="btn-small btn-add" onclick="addWebsiteSyncSite()">+ Add Site</button>' +
+    '</div></div>';
+    container.innerHTML = html;
+  }
+
+  async function loadWebsiteSyncSites() {
+    try {
+      const resp = await fetch('/api/website-sync');
+      if (!resp.ok) throw new Error('Failed to load');
+      websiteSyncSites = await resp.json();
+      renderWebsiteSyncSection();
+    } catch (e) {
+      console.error('Website Sync load error:', e);
+    }
+  }
+
+  function addWebsiteSyncSite() {
+    const card = document.getElementById('website-sync-container').querySelector('.card');
+    const addBtn = card.querySelector('.btn-add').parentElement;
+    // One unsaved new-site form at a time (idx -1 -> id "new").
+    if (document.getElementById('wsync-new')) return;
+    addBtn.insertAdjacentHTML('beforebegin', renderWebsiteSyncSite({name: '', url: '', hasToken: false}, -1));
+  }
+
+  async function saveWebsiteSyncSite(idx) {
+    const id = idx === -1 ? 'new' : idx;
+    const checked = function(field) { return document.getElementById('wsync-' + field + '-' + id).checked; };
+    const data = {
+      name: document.getElementById('wsync-name-' + id).value.trim(),
+      url: document.getElementById('wsync-url-' + id).value.trim(),
+      enabled: checked('enabled'),
+      sendAuthor: checked('author'),
+      sendStartDate: checked('start'),
+      sendReadingTime: checked('time'),
+      sendCovers: checked('covers'),
+    };
+    // Omitting the token tells the device to keep the one it has.
+    const token = document.getElementById('wsync-token-' + id).value.trim();
+    if (token) data.token = token;
+    if (idx >= 0) data.index = idx;
+
+    try {
+      const resp = await fetch('/api/website-sync', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(data)
+      });
+      if (!resp.ok) throw new Error(await resp.text());
+      showMessage('Website saved!', false);
+      await loadWebsiteSyncSites();
+    } catch (e) {
+      showMessage('Error: ' + e.message, true);
+    }
+  }
+
+  async function deleteWebsiteSyncSite(idx) {
+    if (!confirm('Delete this website?')) return;
+    try {
+      const resp = await fetch('/api/website-sync/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({index: idx})
+      });
+      if (!resp.ok) throw new Error(await resp.text());
+      showMessage('Website deleted', false);
+      await loadWebsiteSyncSites();
+    } catch (e) {
+      showMessage('Error: ' + e.message, true);
+    }
+  }
+
   // Sequential, not concurrent: the device's web server handles one client
   // connection at a time, and three simultaneous fetches on page load can
   // stall long enough to delay or interrupt a response.
@@ -669,4 +797,5 @@ let allSettings = [];
     await loadStatusBars();
     await loadWifiNetworks();
     await loadOpdsServers();
+    await loadWebsiteSyncSites();
   })();

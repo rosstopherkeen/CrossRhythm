@@ -1,0 +1,48 @@
+# Commits the books sent by github-relay-worker.js to data/books.json.
+# Save as .github/workflows/crossrhythm-books.yml in the receiving repository.
+name: CrossRhythm books
+
+on:
+  repository_dispatch:
+    types: [crossrhythm-books]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Merge books into data/books.json
+        env:
+          MESSAGE: ${{ toJSON(github.event.client_payload.message) }}
+        run: |
+          mkdir -p data
+          python3 - <<'PY'
+          import json, os
+          path = "data/books.json"
+          stored = json.load(open(path)) if os.path.exists(path) else {"books": []}
+          message = json.loads(os.environ["MESSAGE"])
+          books = stored["books"]
+          def same(a, b):
+              return a["key"] == b["key"] or (a["title"] == b["title"] and a.get("author", "") == b.get("author", ""))
+          for incoming in message.get("books", []):
+              match = next((i for i, b in enumerate(books) if same(b, incoming)), None)
+              if match is None:
+                  books.append(incoming)
+              else:
+                  books[match] = {**books[match], **incoming}
+          books.sort(key=lambda b: b.get("finished", ""), reverse=True)
+          json.dump({"books": books, "reading": message.get("reading"), "updatedAt": message.get("sentAt")},
+                    open(path, "w"), indent=2, ensure_ascii=False)
+          PY
+
+      - name: Commit
+        run: |
+          git config user.name "crossrhythm-sync"
+          git config user.email "crossrhythm-sync@users.noreply.github.com"
+          git add data/books.json
+          git diff --cached --quiet || git commit -m "Update books from CrossRhythm"
+          git push

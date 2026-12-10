@@ -4,10 +4,12 @@
 #include <I18n.h>
 
 #include "CrossPointSettings.h"
+#include "WebsiteSyncStore.h"
 #include "MappedInputManager.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
+#include "components/icons/libraryIcons.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/readingStatsIcons.h"
 #include "fontIds.h"
@@ -17,44 +19,83 @@ namespace fui = freeink::ui;
 namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
 
+struct MenuEntry {
+  NetworkMode mode;
+  StrId label;
+  StrId desc;
+  UIIcon icon;
+};
+
+// Wi-Fi modes first, then the Nearby Device section (always last).
+constexpr MenuEntry ALL_ENTRIES[] = {
+    {NetworkMode::JOIN_NETWORK, StrId::STR_JOIN_NETWORK, StrId::STR_JOIN_DESC, UIIcon::Wifi},
+    {NetworkMode::CONNECT_CALIBRE, StrId::STR_CALIBRE_WIRELESS, StrId::STR_CALIBRE_DESC, UIIcon::Library},
+    {NetworkMode::CREATE_HOTSPOT, StrId::STR_CREATE_HOTSPOT, StrId::STR_HOTSPOT_DESC, UIIcon::Hotspot},
 #if CROSSINK_APP_CAP_USB_DRIVE
-constexpr NetworkMode menuModes[] = {NetworkMode::JOIN_NETWORK,        NetworkMode::CONNECT_CALIBRE,
-                                     NetworkMode::CREATE_HOTSPOT,      NetworkMode::USB_DRIVE,
-                                     NetworkMode::NEARBY_BOOK_RECEIVE, NetworkMode::NEARBY_STATS_SYNC};
-constexpr StrId menuItems[] = {StrId::STR_JOIN_NETWORK, StrId::STR_CALIBRE_WIRELESS,    StrId::STR_CREATE_HOTSPOT,
-                               StrId::STR_USB_DRIVE,    StrId::STR_RECEIVE_NEARBY_BOOK, StrId::STR_NEARBY_STATS_SYNC};
-constexpr StrId menuDescs[] = {StrId::STR_JOIN_DESC,
-                               StrId::STR_CALIBRE_DESC,
-                               StrId::STR_HOTSPOT_DESC,
-                               StrId::STR_USB_DRIVE_DESC,
-                               StrId::STR_RECEIVE_NEARBY_BOOK_DESC,
-                               StrId::STR_NEARBY_STATS_SYNC_DESC};
-constexpr UIIcon menuIcons[] = {UIIcon::Wifi,     UIIcon::Library,  UIIcon::Hotspot,
-                                UIIcon::Transfer, UIIcon::Transfer, UIIcon::Transfer};
-#else
-constexpr NetworkMode menuModes[] = {NetworkMode::JOIN_NETWORK, NetworkMode::CONNECT_CALIBRE,
-                                     NetworkMode::CREATE_HOTSPOT, NetworkMode::NEARBY_BOOK_RECEIVE,
-                                     NetworkMode::NEARBY_STATS_SYNC};
-constexpr StrId menuItems[] = {StrId::STR_JOIN_NETWORK, StrId::STR_CALIBRE_WIRELESS, StrId::STR_CREATE_HOTSPOT,
-                               StrId::STR_RECEIVE_NEARBY_BOOK, StrId::STR_NEARBY_STATS_SYNC};
-constexpr StrId menuDescs[] = {StrId::STR_JOIN_DESC, StrId::STR_CALIBRE_DESC, StrId::STR_HOTSPOT_DESC,
-                               StrId::STR_RECEIVE_NEARBY_BOOK_DESC, StrId::STR_NEARBY_STATS_SYNC_DESC};
-constexpr UIIcon menuIcons[] = {UIIcon::Wifi, UIIcon::Library, UIIcon::Hotspot, UIIcon::Transfer, UIIcon::Transfer};
+    {NetworkMode::USB_DRIVE, StrId::STR_USB_DRIVE, StrId::STR_USB_DRIVE_DESC, UIIcon::Transfer},
 #endif
+    {NetworkMode::WEBSITE_SYNC, StrId::STR_SYNC_TO_WEBSITE, StrId::STR_SYNC_TO_WEBSITE_DESC, UIIcon::Transfer},
+    {NetworkMode::NEARBY_BOOK_RECEIVE, StrId::STR_RECEIVE_NEARBY_BOOK, StrId::STR_RECEIVE_NEARBY_BOOK_DESC,
+     UIIcon::Transfer},
+    {NetworkMode::NEARBY_STATS_SYNC, StrId::STR_NEARBY_STATS_SYNC, StrId::STR_NEARBY_STATS_SYNC_DESC,
+     UIIcon::Transfer},
+};
+constexpr int ALL_ENTRY_COUNT = sizeof(ALL_ENTRIES) / sizeof(ALL_ENTRIES[0]);
 
-constexpr int ALL_MENU_ITEM_COUNT = sizeof(menuModes) / sizeof(menuModes[0]);
-int menuItemCount() { return ALL_MENU_ITEM_COUNT - (SETTINGS.shouldTrackReadingStats() ? 0 : 1); }
+bool isNearby(const NetworkMode mode) {
+  return mode == NetworkMode::NEARBY_BOOK_RECEIVE || mode == NetworkMode::NEARBY_STATS_SYNC;
+}
+
+// Both sync entries work from reading stats, so they are hidden when stats
+// tracking is off. Rows are looked up by mode, never by position.
+bool isVisible(const NetworkMode mode) {
+  if (mode == NetworkMode::NEARBY_STATS_SYNC || mode == NetworkMode::WEBSITE_SYNC) {
+    return SETTINGS.shouldTrackReadingStats();
+  }
+  return true;
+}
+
+// The entry shown at menu position `menuIndex`, or nullptr past the end.
+const MenuEntry* entryAt(const int menuIndex) {
+  int visible = 0;
+  for (const auto& entry : ALL_ENTRIES) {
+    if (!isVisible(entry.mode)) continue;
+    if (visible == menuIndex) return &entry;
+    ++visible;
+  }
+  return nullptr;
+}
+
+int menuItemCount() {
+  int count = 0;
+  for (const auto& entry : ALL_ENTRIES) count += isVisible(entry.mode) ? 1 : 0;
+  return count;
+}
+
+// Menu position of the first Nearby Device entry; the section header row sits before it.
+int nearbySectionIndex() {
+  int index = 0;
+  for (const auto& entry : ALL_ENTRIES) {
+    if (!isVisible(entry.mode)) continue;
+    if (isNearby(entry.mode)) return index;
+    ++index;
+  }
+  return index;
+}
+
 int listItemCount() { return menuItemCount() + 1; }
-constexpr int NEARBY_SECTION_INDEX = CROSSINK_APP_CAP_USB_DRIVE ? 4 : 3;
 
-int listIndexForMenuIndex(const int menuIndex) { return menuIndex < NEARBY_SECTION_INDEX ? menuIndex : menuIndex + 1; }
+int listIndexForMenuIndex(const int menuIndex) {
+  return menuIndex < nearbySectionIndex() ? menuIndex : menuIndex + 1;
+}
 }  // namespace
 
 NetworkModeSelectionActivity::NetworkModeSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : Activity("NetworkModeSelection", renderer, mappedInput), ui(renderer) {}
 
 void NetworkModeSelectionActivity::selectCurrent() {
-  if (selectedIndex >= 0 && selectedIndex < menuItemCount()) onModeSelected(menuModes[selectedIndex]);
+  const MenuEntry* entry = entryAt(selectedIndex);
+  if (entry) onModeSelected(entry->mode);
 }
 
 void NetworkModeSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
@@ -69,6 +110,8 @@ void NetworkModeSelectionActivity::onRowEvent(const fui::ActionEvent& event, voi
 
 void NetworkModeSelectionActivity::onEnter() {
   Activity::onEnter();
+  // Sites may have changed in Settings or the web portal since the last visit.
+  WEBSITE_SYNC_STORE.loadFromFile();
 
   selectedIndex = 0;
   buttonSelectionActive = !mappedInput.hasTouchHardware();
@@ -179,8 +222,11 @@ void NetworkModeSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
 
   std::vector<fui::ListItem> items;
   items.reserve(listItemCount());
+  const int nearbyIndex = nearbySectionIndex();
+  const bool hasWebsiteSites = WEBSITE_SYNC_STORE.hasEnabledSites();
   for (int i = 0; i < menuItemCount(); i++) {
-    if (i == NEARBY_SECTION_INDEX) {
+    const MenuEntry& entry = *entryAt(i);
+    if (i == nearbyIndex) {
       fui::ListItem header;
       header.label = I18N.get(StrId::STR_NEARBY_DEVICE);
       header.isHeader = true;
@@ -188,16 +234,20 @@ void NetworkModeSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
     }
 
     fui::ListItem item;
-    item.label = I18N.get(menuItems[i]);
-    item.subtitle = I18N.get(menuDescs[i]);
-    if (menuModes[i] == NetworkMode::USB_DRIVE) {
+    item.label = I18N.get(entry.label);
+    // Without a site set up, the row says where to set one up.
+    item.subtitle = entry.mode == NetworkMode::WEBSITE_SYNC && !hasWebsiteSites ? tr(STR_WEBSITE_SYNC_NOT_SET_UP)
+                                                                                 : I18N.get(entry.desc);
+    if (entry.mode == NetworkMode::USB_DRIVE) {
       item.icon = fui::bitmapFromIcon(icon_usb_32);
-    } else if (menuModes[i] == NetworkMode::NEARBY_BOOK_RECEIVE) {
+    } else if (entry.mode == NetworkMode::NEARBY_BOOK_RECEIVE) {
       item.icon = fui::bitmapFromIcon(icon_chevrons_left_right_ellipsis_32);
-    } else if (menuModes[i] == NetworkMode::NEARBY_STATS_SYNC) {
+    } else if (entry.mode == NetworkMode::NEARBY_STATS_SYNC) {
       item.icon = fui::bitmapFromIcon(icon_reading_stats_32);
+    } else if (entry.mode == NetworkMode::WEBSITE_SYNC) {
+      item.icon = fui::bitmapFromIcon(icon_refresh_cw_32);
     } else {
-      item.icon = listIconFor(menuIcons[i], 32);  // subtitle rows carry the larger icon
+      item.icon = listIconFor(entry.icon, 32);  // subtitle rows carry the larger icon
     }
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);

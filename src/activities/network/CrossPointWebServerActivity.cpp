@@ -15,6 +15,8 @@
 #include "NetworkModeSelectionActivity.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
+#include "WebsiteSyncActivity.h"
+#include "WebsiteSyncStore.h"
 #include "WifiSelectionActivity.h"
 #include "activities/ActivityManager.h"
 #include "activities/network/CalibreConnectActivity.h"
@@ -156,6 +158,8 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     modeName = "Sync Stats";
   } else if (mode == NetworkMode::NEARBY_BOOK_RECEIVE) {
     modeName = "Receive File";
+  } else if (mode == NetworkMode::WEBSITE_SYNC) {
+    modeName = "Sync to Website";
   }
   LOG_DBG("WEBACT", "Network mode selected: %s", modeName);
 
@@ -175,6 +179,13 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     activityManager.goToNearbyBookReceive();
     return;
   }
+  if (mode == NetworkMode::WEBSITE_SYNC && !WEBSITE_SYNC_STORE.hasEnabledSites()) {
+    // Nothing to send: say where to set a site up, without joining Wi-Fi.
+    startActivityForResult(
+        std::make_unique<WebsiteSyncActivity>(renderer, mappedInput, WebsiteSyncActivity::Mode::NotSetUp),
+        [this](const ActivityResult&) { showModeSelection(); });
+    return;
+  }
 
   if (!networkBootReady) {
     switch (mode) {
@@ -189,6 +200,9 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
         break;
       case NetworkMode::USB_DRIVE:
         activityManager.goToUsbDrive();
+        break;
+      case NetworkMode::WEBSITE_SYNC:
+        activityManager.goToWebsiteSync(returnBookPath);
         break;
       case NetworkMode::NEARBY_STATS_SYNC:
       case NetworkMode::NEARBY_BOOK_RECEIVE:
@@ -227,6 +241,24 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     return;
   }
 
+  if (mode == NetworkMode::WEBSITE_SYNC) {
+    // Same Wi-Fi join as Join Network; the sync screen replaces the web server.
+    WiFi.mode(WIFI_STA);
+    state = WebServerActivityState::WIFI_SELECTION;
+    startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
+                           [this](const ActivityResult& result) {
+                             if (result.isCancelled) {
+                               // Back to the File Transfer list, as for Join Network.
+                               showModeSelection();
+                               return;
+                             }
+                             startActivityForResult(std::make_unique<WebsiteSyncActivity>(
+                                                        renderer, mappedInput, WebsiteSyncActivity::Mode::Sync),
+                                                    [this](const ActivityResult&) { exitToOrigin(); });
+                           });
+    return;
+  }
+
   if (mode == NetworkMode::JOIN_NETWORK) {
     // STA mode - launch WiFi selection
     WiFi.mode(WIFI_STA);
@@ -247,6 +279,18 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     requestUpdate();
     startAccessPoint();
   }
+}
+
+void CrossPointWebServerActivity::showModeSelection() {
+  state = WebServerActivityState::MODE_SELECTION;
+  startActivityForResult(std::make_unique<NetworkModeSelectionActivity>(renderer, mappedInput),
+                         [this](const ActivityResult& result) {
+                           if (result.isCancelled) {
+                             exitToOrigin();
+                           } else {
+                             onNetworkModeSelected(std::get<NetworkModeResult>(result.data).mode);
+                           }
+                         });
 }
 
 void CrossPointWebServerActivity::onWifiSelectionComplete(const bool connected) {

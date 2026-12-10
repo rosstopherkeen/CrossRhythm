@@ -4,8 +4,8 @@
 Sources live in assets/home-footer/:
   - BricolageGrotesque-wght-latin.woff2 (OFL, see OFL-BricolageGrotesque.txt),
     rendered at weight 800 for the streak digits 0-9.
-  - dawn.svg, day.svg, dusk.svg, twilight.svg, new-reader.svg for the
-    reader-type icons (Dawn, Day, Dusk, Twilight, New reader). Icons may use
+  - dawn.svg, day.svg, dusk.svg, nocturne.svg, new-reader.svg for the
+    reader-type icons (Dawn, Day, Dusk, Nocturne, New reader). Icons may use
     white fills inside black shapes; ink is whatever renders dark on paper.
     Each also yields a "Lit" variant (shapes as ink, plate dropped) for dark mode.
 
@@ -45,7 +45,7 @@ ICONS = [
     ("Dawn", "dawn"),
     ("Day", "day"),
     ("Dusk", "dusk"),
-    ("Twilight", "twilight"),
+    ("Nocturne", "nocturne"),
     ("NewReader", "new-reader"),
 ]
 
